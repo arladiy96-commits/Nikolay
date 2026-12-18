@@ -1,0 +1,31 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '*.kts', 'gradle.properties']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v0.1.$GITHUB_RUN_NUMBER"
+          cp app/build/outputs/apk/debug/app-debug.apk Nikolay.apk
+          gh release create "$tag" Nikolay.apk --target "$GITHUB_SHA" --title "Николай $tag" --notes "Тестовая сборка Android 8+. Данные на устройстве. Подпись временная, обновление поверх предыдущей версии не гарантировано."
+          gh release view "$tag" --json assets --jq '.assets[].browserDownloadUrl'
