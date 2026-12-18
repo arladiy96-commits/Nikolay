@@ -2,6 +2,12 @@ package kz.nikolay.vault
 
 import android.app.DatePickerDialog
 import android.os.Bundle
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.Brush
@@ -194,77 +200,121 @@ private fun Editor(item: Entry, expenseFirst: Boolean, close: () -> Unit, commit
         else -> date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
     }
 
+    val face = CutCornerShape(7.dp)
+    val ivory = Color(0xFFF5EFE3)
+    val steel = Brush.linearGradient(listOf(Color(0xFF948D80),Color(0xFF494848),Color(0xFF78746D)))
+    val brass = Brush.horizontalGradient(listOf(Color(0xFFB98B50),Color(0xFFFFDB98),Color(0xFFBD9153)))
+    val plate = Brush.verticalGradient(listOf(Color(0xFF39393B),Color(0xFF242426)))
+    val inset = Brush.verticalGradient(listOf(Color(0xFF161617),Color(0xFF262526)))
+    val artwork = ImageBitmap.imageResource(R.drawable.vault)
     ModalBottomSheet(onDismissRequest = close, sheetState = sheet,
-        containerColor = ink, contentColor = Color.White, dragHandle = null) {
+        shape = CutCornerShape(topStart=16.dp,topEnd=16.dp),
+        containerColor = ink, contentColor = ivory, dragHandle = null) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val narrow = maxWidth < 365.dp
-            val compact = maxHeight < 680.dp
-            val gap = if (compact) 5.dp else 8.dp
-            val keyHeight = ((maxHeight - 328.dp) / 4).coerceIn(46.dp,65.dp)
-            val shape = RoundedCornerShape(14.dp)
+            val keyHeight = ((maxHeight - 255.dp)/4).coerceIn(44.dp,48.dp)
             Column(Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xFF323235),Color(0xFF19191B))))
-                .verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=10.dp),
-                verticalArrangement=Arrangement.spacedBy(gap)) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(38.dp,4.dp)
-                    .background(Color(0xFF777675),shape))
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                .background(Brush.verticalGradient(listOf(Color(0xFF393839),ink,Color(0xFF19191A))))
+                .verticalScroll(rememberScrollState()).padding(horizontal=14.dp).padding(bottom=8.dp)) {
+                Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+                    val mid = size.width/2
+                    drawLine(steel,Offset(0f,1f),Offset(size.width,1f),1.dp.toPx())
+                    for(sign in listOf(-1,1)) {
+                        drawLine(brass,Offset(mid+sign*7.dp.toPx(),center.y),
+                            Offset(mid+sign*42.dp.toPx(),center.y),1.dp.toPx())
+                    }
+                    drawCircle(gold,2.dp.toPx())
+                }
+                Row(Modifier.fillMaxWidth().height(44.dp),verticalAlignment=Alignment.CenterVertically) {
                     TextButton(onClick={
                         DatePickerDialog(context,{_,y,m,d -> date=LocalDate.of(y,m+1,d)},
                             date.year,date.monthValue-1,date.dayOfMonth).show()
-                    }) {
-                        Text(day)
-                        Icon(Icons.Default.ArrowDropDown,"Изменить дату")
+                    },contentPadding=PaddingValues(horizontal=4.dp)) {
+                        Text(day,fontSize=13.sp)
+                        Icon(Icons.Default.ArrowDropDown,"Изменить дату",Modifier.size(18.dp))
                     }
                     Spacer(Modifier.weight(1f))
                     if(item.id != 0L) IconButton(onClick={confirm=true}) {
-                        Icon(Icons.Default.Delete,"Удалить",tint=Color(0xFFF6ACA6))
+                        Icon(Icons.Default.Delete,"Удалить",Modifier.size(18.dp),tint=Color(0xFFF6ACA6))
                     }
-                    TextButton(onClick={noteOpen=true}) {
-                        Text(if(note.isBlank()) "+ Заметка" else "Заметка ✓")
+                    TextButton(onClick={noteOpen=true},contentPadding=PaddingValues(horizontal=4.dp)) {
+                        Text(if(note.isBlank()) "+ Заметка" else "Заметка ✓",fontSize=13.sp)
                     }
-                    IconButton(onClick=close) { Icon(Icons.Default.Close,"Закрыть") }
+                    IconButton(onClick=close) { Icon(Icons.Default.Close,"Закрыть",Modifier.size(19.dp)) }
                 }
-                Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                Row(Modifier.fillMaxWidth().clip(face).background(inset).border(1.dp,steel,face)) {
                     for (isCost in listOf(false,true)) {
-                        val selected = expense == isCost
+                        val focused = expense == isCost
                         val amount = if(isCost) cost else income
-                        val title = if(isCost) "Расход" else "Доход"
-                        Column(Modifier.weight(1f).clip(shape)
-                            .background(if(selected) Color(0xFF463F36) else ink)
-                            .border(1.dp,if(selected) gold else Color(0xFF4C4C50),shape)
-                            .clickable {
-                                if(!selected) { expense=isCost; replace=amount>0 }
-                            }.padding(10.dp)) {
-                            Text(title,color=if(selected) gold else Color.LightGray,fontSize=13.sp)
-                            Text(if(isCost && !selected && cost==0L) "+ Добавить" else amount.cash(),
+                        Column(Modifier.weight(1f).heightIn(min=56.dp)
+                            .semantics { selected=focused }.clickable {
+                                if(!focused) { expense=isCost; replace=amount>0 }
+                            }.drawBehind {
+                                if(focused) drawLine(brass,Offset(10.dp.toPx(),size.height-2f),
+                                    Offset(size.width-10.dp.toPx(),size.height-2f),2.dp.toPx())
+                            }.padding(horizontal=10.dp,vertical=6.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally) {
+                            Text(if(isCost) "Расход" else "Доход",color=if(focused) gold else Color.LightGray,
+                                fontSize=12.sp,lineHeight=15.sp)
+                            val emptyCost=isCost && !focused && cost==0L
+                            Text(if(emptyCost) "+ Добавить" else amount.cash(),
                                 fontSize=when {
-                                    amount>=100000000L -> 14.sp
-                                    amount>=1000000L || isCost && !selected && cost==0L -> 18.sp
-                                    else -> 24.sp
-                                },fontWeight=FontWeight.Bold,maxLines=1,
-                                color=if(selected) gold else Color.White)
+                                    amount>=100000000L -> if(narrow) 12.sp else 14.sp
+                                    amount>=1000000L || emptyCost -> 15.sp
+                                    else -> 20.sp
+                                },lineHeight=24.sp,fontWeight=FontWeight.SemiBold,maxLines=1,
+                                color=if(focused) gold else ivory)
                         }
+                        if(!isCost) Box(Modifier.align(Alignment.CenterVertically).width(1.dp).height(32.dp).background(steel))
                     }
                 }
-                for (row in 0..1) Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                Spacer(Modifier.height(5.dp))
+                for (row in 0..1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     for(i in row*2..row*2+1) {
                         val chosen = category == i
-                        Box(Modifier.weight(1f).height(48.dp).clip(shape)
-                            .background(if(chosen) gold else Color(0xFF39393C))
-                            .clickable { category=i },contentAlignment=Alignment.Center) {
-                            Text(names[i],fontSize=if(narrow) 13.sp else 15.sp,
-                                fontWeight=FontWeight.SemiBold,color=if(chosen) ink else Color.White,
-                                maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Row(Modifier.weight(1f).heightIn(min=44.dp).semantics { selected=chosen }
+                            .clickable { category=i }.padding(vertical=3.dp).clip(face)
+                            .background(if(chosen) Color(0xFF514331) else Color.Transparent)
+                            .then(if(chosen) Modifier else Modifier.background(plate))
+                            .border(1.dp,if(chosen) brass else steel,face)
+                            .padding(horizontal=if(narrow) 5.dp else 9.dp,vertical=7.dp),
+                            verticalAlignment=Alignment.CenterVertically) {
+                            // Reuse the four embossed emblems from the home screen artwork.
+                            val origin = when(i) {
+                                0 -> IntOffset(104,472)
+                                1 -> IntOffset(500,472)
+                                2 -> IntOffset(91,1177)
+                                else -> IntOffset(512,1177)
+                            }
+                            Canvas(Modifier.size(if(narrow) 19.dp else 23.dp)) {
+                                drawImage(artwork,srcOffset=origin,srcSize=IntSize(82,72),
+                                    dstOffset=IntOffset(0,(size.height*.06f).toInt()),
+                                    dstSize=IntSize(size.width.toInt(),(size.height*.88f).toInt()))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(names[i],fontSize=if(narrow) 12.sp else 13.sp,lineHeight=15.sp,
+                                fontWeight=FontWeight.Medium,color=if(chosen) gold else ivory,
+                                maxLines=2,overflow=TextOverflow.Ellipsis)
                         }
                     }
                 }
-                for (keys in listOf(listOf("1","2","3"),listOf("4","5","6"),
-                        listOf("7","8","9"),listOf("00","0","⌫"))) {
-                    Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-                        keys.forEach { key ->
-                            Box(Modifier.weight(1f).height(keyHeight).clip(shape)
-                                .background(Color(0xFF303033)).clickable {
+                Spacer(Modifier.height(5.dp))
+                Column(Modifier.fillMaxWidth().clip(face).background(inset).border(1.dp,steel,face)
+                    .drawBehind {
+                        for(i in 1..2) {
+                            val x=size.width*i/3
+                            drawLine(Color(0xFF494746),Offset(x,12f),Offset(x,size.height-12f))
+                        }
+                        for(i in 1..3) {
+                            val y=size.height*i/4
+                            drawLine(Color(0xFF494746),Offset(12f,y),Offset(size.width-12f,y))
+                        }
+                    }) {
+                    for (keys in listOf(listOf("1","2","3"),listOf("4","5","6"),
+                            listOf("7","8","9"),listOf("00","0","⌫"))) {
+                        Row {
+                            keys.forEach { key ->
+                                Box(Modifier.weight(1f).height(keyHeight).clickable {
                                     val value = when {
                                         key=="⌫" -> active / 10
                                         replace -> key.toLong()
@@ -273,21 +323,25 @@ private fun Editor(item: Entry, expenseFirst: Boolean, close: () -> Unit, commit
                                     replace=false
                                     if(expense) cost=value else income=value
                                 },contentAlignment=Alignment.Center) {
-                                Text(key,fontSize=24.sp,color=if(key=="⌫") gold else Color.White)
+                                    Text(key,fontSize=if(key=="00") 17.sp else 20.sp,
+                                        color=if(key.length>1 || key=="⌫") gold else ivory)
+                                }
                             }
                         }
                     }
                 }
-                Button(onClick={
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    commit(Entry(item.id,date.toString(),category,income,cost,note.trim()))
-                },enabled=ready,modifier=Modifier.fillMaxWidth().height(55.dp),shape=shape,
-                    colors=ButtonDefaults.buttonColors(disabledContentColor=Color.LightGray)) {
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().heightIn(min=46.dp).clip(face)
+                    .background(if(ready) brass else plate).border(1.dp,if(ready) brass else steel,face)
+                    .clickable(enabled=ready) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        commit(Entry(item.id,date.toString(),category,income,cost,note.trim()))
+                    }.padding(8.dp),contentAlignment=Alignment.Center) {
                     Text(when {
                         income+cost==0L -> "Введи сумму"
                         category<0 -> "Выбери категорию"
                         else -> "Сохранить   ·   "+(income-cost).cash()
-                    },fontSize=16.sp,fontWeight=FontWeight.Bold)
+                    },color=if(ready) ink else Color.LightGray,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
                 }
             }
         }
