@@ -2,6 +2,11 @@ package kz.nikolay.vault
 
 import android.app.DatePickerDialog
 import android.os.Bundle
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -159,41 +164,142 @@ private fun Vault(dao: Ledger) {
         }
     }
     editing?.let { original ->
-        Editor(original,{editing=null},{item ->
+        Editor(original,filter == -2 && original.id == 0L,{editing=null},{item ->
             editing=null
             scope.launch { if(item==null) dao.remove(original) else { dao.save(item); key=item.date.take(7) } }
         })
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Editor(item:Entry,close:()->Unit,commit:(Entry?)->Unit) {
-    var category by remember { mutableIntStateOf(item.category) }
+private fun Editor(item: Entry, expenseFirst: Boolean, close: () -> Unit, commit: (Entry?) -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var category by rememberSaveable { mutableIntStateOf(item.category) }
     var date by remember { mutableStateOf(LocalDate.parse(item.date)) }
-    var income by remember { mutableStateOf(if(item.income==0L) "" else item.income.toString()) }
-    var cost by remember { mutableStateOf(if(item.cost==0L) "" else item.cost.toString()) }
-    var note by remember { mutableStateOf(item.note) }
+    var income by rememberSaveable { mutableLongStateOf(item.income) }
+    var cost by rememberSaveable { mutableLongStateOf(item.cost) }
+    var expense by rememberSaveable { mutableStateOf(expenseFirst || (item.cost > 0 && item.income == 0L)) }
+    var replace by rememberSaveable { mutableStateOf(item.id != 0L) }
+    var note by rememberSaveable { mutableStateOf(item.note) }
+    var noteOpen by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
-    val context=LocalContext.current
-    val a=income.toLongOrNull() ?: 0L
-    val b=cost.toLongOrNull() ?: 0L
-    AlertDialog(onDismissRequest=close,title={Text(if(item.id==0L)"Новая запись" else "Изменить запись",color=gold)},
-        text={
-            Column(Modifier.verticalScroll(rememberScrollState()).imePadding(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                names.forEachIndexed { i,n ->
-                    FilterChip(selected=category==i,onClick={category=i},label={Text(n)},modifier=Modifier.fillMaxWidth())
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val active = if (expense) cost else income
+    val ready = category >= 0 && (income > 0 || cost > 0)
+    val day = when (date) {
+        LocalDate.now() -> "Сегодня"
+        LocalDate.now().minusDays(1) -> "Вчера"
+        else -> date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+    }
+
+    ModalBottomSheet(onDismissRequest = close, sheetState = sheet,
+        containerColor = ink, contentColor = Color.White, dragHandle = null) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val narrow = maxWidth < 365.dp
+            val compact = maxHeight < 680.dp
+            val gap = if (compact) 5.dp else 8.dp
+            val keyHeight = ((maxHeight - 328.dp) / 4).coerceIn(46.dp,65.dp)
+            val shape = RoundedCornerShape(14.dp)
+            Column(Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color(0xFF323235),Color(0xFF19191B))))
+                .verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=10.dp),
+                verticalArrangement=Arrangement.spacedBy(gap)) {
+                Box(Modifier.align(Alignment.CenterHorizontally).size(38.dp,4.dp)
+                    .background(Color(0xFF777675),shape))
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    TextButton(onClick={
+                        DatePickerDialog(context,{_,y,m,d -> date=LocalDate.of(y,m+1,d)},
+                            date.year,date.monthValue-1,date.dayOfMonth).show()
+                    }) {
+                        Text(day)
+                        Icon(Icons.Default.ArrowDropDown,"Изменить дату")
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if(item.id != 0L) IconButton(onClick={confirm=true}) {
+                        Icon(Icons.Default.Delete,"Удалить",tint=Color(0xFFF6ACA6))
+                    }
+                    TextButton(onClick={noteOpen=true}) {
+                        Text(if(note.isBlank()) "+ Заметка" else "Заметка ✓")
+                    }
+                    IconButton(onClick=close) { Icon(Icons.Default.Close,"Закрыть") }
                 }
-                TextButton(onClick={
-                    DatePickerDialog(context,{_,y,m,d->date=LocalDate.of(y,m+1,d)},date.year,date.monthValue-1,date.dayOfMonth).show()
-                }) { Text(date.format(DateTimeFormatter.ofPattern("dd MMMM yyyy",ru))) }
-                val numeric=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number)
-                OutlinedTextField(income,{income=it.filter{c->c in '0'..'9'}.take(10)},label={Text("Доход, ₸")},keyboardOptions=numeric,singleLine=true)
-                OutlinedTextField(cost,{cost=it.filter{c->c in '0'..'9'}.take(10)},label={Text("Расходы, включая бензин")},keyboardOptions=numeric,singleLine=true)
-                OutlinedTextField(note,{note=it.take(250)},label={Text("Заметка")},maxLines=3)
-                Text("На руки  "+(a-b).cash(),color=gold)
-                if(item.id!=0L) TextButton(onClick={if(confirm) commit(null) else confirm=true}){Text(if(confirm)"Подтвердить удаление" else "Удалить",color=Color(0xFFFFAD9F))}
+                Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                    for (isCost in listOf(false,true)) {
+                        val selected = expense == isCost
+                        val amount = if(isCost) cost else income
+                        val title = if(isCost) "Расход" else "Доход"
+                        Column(Modifier.weight(1f).clip(shape)
+                            .background(if(selected) Color(0xFF463F36) else ink)
+                            .border(1.dp,if(selected) gold else Color(0xFF4C4C50),shape)
+                            .clickable {
+                                if(!selected) { expense=isCost; replace=amount>0 }
+                            }.padding(10.dp)) {
+                            Text(title,color=if(selected) gold else Color.LightGray,fontSize=13.sp)
+                            Text(if(isCost && !selected && cost==0L) "+ Добавить" else amount.cash(),
+                                fontSize=when {
+                                    amount>=100000000L -> 14.sp
+                                    amount>=1000000L || isCost && !selected && cost==0L -> 18.sp
+                                    else -> 24.sp
+                                },fontWeight=FontWeight.Bold,maxLines=1,
+                                color=if(selected) gold else Color.White)
+                        }
+                    }
+                }
+                for (row in 0..1) Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                    for(i in row*2..row*2+1) {
+                        val chosen = category == i
+                        Box(Modifier.weight(1f).height(48.dp).clip(shape)
+                            .background(if(chosen) gold else Color(0xFF39393C))
+                            .clickable { category=i },contentAlignment=Alignment.Center) {
+                            Text(names[i],fontSize=if(narrow) 13.sp else 15.sp,
+                                fontWeight=FontWeight.SemiBold,color=if(chosen) ink else Color.White,
+                                maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                for (keys in listOf(listOf("1","2","3"),listOf("4","5","6"),
+                        listOf("7","8","9"),listOf("00","0","⌫"))) {
+                    Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                        keys.forEach { key ->
+                            Box(Modifier.weight(1f).height(keyHeight).clip(shape)
+                                .background(Color(0xFF303033)).clickable {
+                                    val value = when {
+                                        key=="⌫" -> active / 10
+                                        replace -> key.toLong()
+                                        else -> (active.toString()+key).toLong().takeIf { it<=9999999999L } ?: active
+                                    }
+                                    replace=false
+                                    if(expense) cost=value else income=value
+                                },contentAlignment=Alignment.Center) {
+                                Text(key,fontSize=24.sp,color=if(key=="⌫") gold else Color.White)
+                            }
+                        }
+                    }
+                }
+                Button(onClick={
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    commit(Entry(item.id,date.toString(),category,income,cost,note.trim()))
+                },enabled=ready,modifier=Modifier.fillMaxWidth().height(55.dp),shape=shape,
+                    colors=ButtonDefaults.buttonColors(disabledContentColor=Color.LightGray)) {
+                    Text(when {
+                        income+cost==0L -> "Введи сумму"
+                        category<0 -> "Выбери категорию"
+                        else -> "Сохранить   ·   "+(income-cost).cash()
+                    },fontSize=16.sp,fontWeight=FontWeight.Bold)
+                }
             }
-        },
-        confirmButton={Button(enabled=category>=0 && a+b>0,onClick={commit(Entry(item.id,date.toString(),category,a,b,note.trim()))}){Text("Сохранить")}},
-        dismissButton={TextButton(onClick=close){Text("Отмена")}})
+        }
+    }
+    if(noteOpen) {
+        var draft by remember { mutableStateOf(note) }
+        AlertDialog(onDismissRequest={noteOpen=false},title={Text("Заметка")},
+            text={OutlinedTextField(draft,{draft=it.take(250)},maxLines=4)},
+            confirmButton={TextButton(onClick={note=draft;noteOpen=false}){Text("Готово")}},
+            dismissButton={TextButton(onClick={noteOpen=false}){Text("Отмена")}})
+    }
+    if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Удалить запись?")},
+        confirmButton={TextButton(onClick={commit(null)}){Text("Удалить")}},
+        dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
 }
